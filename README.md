@@ -189,6 +189,33 @@ reversed** table.
 The bilingual eleven-chapter course starts at
 [the tutorial contents](docs/tutorial/index.md).
 
+## Verification & Benchmarks
+
+On 2026-08-04, `.venv/bin/python -m pytest -q` completed after the postfix
+regressions with **266 passed and 0 failed**.
+
+Under the dated local protocol:
+
+- median index-build throughput at 50,000 documents was **47.2%** of the
+  10,000-document rate (**1,814.9 vs 3,844.4 docs/s**);
+- relative to term-query p50, Boolean AND, Boolean OR, and phrase queries were
+  **1.04x, 2.01x, and 4.97x** slower on the same 50,000-document corpus;
+- the initial five-to-one segment merge preserved hit counts but made the four
+  query shapes **3.33x-4.57x slower**, exposing the regression below.
+
+See the [benchmark protocol](bench/PROTOCOL.md) and
+[dated report](bench/results/2026-08-04/report.md). This is a methodology
+benchmark of an educational kernel; it makes no absolute-value claims.
+
+**Benchmark-discovered fix.** Reader scoring eagerly allocated a
+segment-sized fallback even when norms existed, while phrase matching restarted
+a linear posting scan for every candidate and term. Lazy fallback evaluation
+and binary search eliminated the systematic merge regression: merge speedup
+moved from **0.29/0.30/0.30/0.22x** to **1.14/0.89/1.07/1.09x** for
+term/AND/OR/phrase, with identical hit counts. See the
+[postfix report](bench/results/2026-08-04-postfix/report.md) and
+[profile-backed diagnosis](bench/results/2026-08-04-postfix/diagnosis.md).
+
 ## Development
 
 ```bash
