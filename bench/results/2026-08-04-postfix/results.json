@@ -1,0 +1,228 @@
+{
+  "project": "MiniLucene",
+  "kind": "evidence-merge-only",
+  "seed": 20260804,
+  "created_at_utc": "2026-08-04T21:21:44.835996+00:00",
+  "environment": {
+    "captured_at_utc": "2026-08-04T21:21:44.836092+00:00",
+    "cpu_lscpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nByte Order:                              Little Endian\nAddress sizes:                           39 bits physical, 48 bits virtual\nCPU(s):                                  20\nOn-line CPU(s) list:                     0-19\nThread(s) per core:                      2\nCore(s) per socket:                      10\nSocket(s):                               1\nNUMA node(s):                            1\nVendor ID:                               GenuineIntel\nCPU family:                              6\nModel:                                   154\nModel name:                              12th Gen Intel(R) Core(TM) i7-12700H\nStepping:                                3\nCPU MHz:                                 2687.998\nBogoMIPS:                                5375.99\nVirtualization:                          VT-x\nHypervisor vendor:                       Microsoft\nVirtualization type:                     full\nL1d cache:                               480 KiB\nL1i cache:                               320 KiB\nL2 cache:                                12.5 MiB\nL3 cache:                                24 MiB\nNUMA node0 CPU(s):                       0-19\nVulnerability Gather data sampling:      Not affected\nVulnerability Ghostwrite:                Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Old microcode:             Not affected\nVulnerability Reg file data sampling:    Vulnerable: No microcode\nVulnerability Retbleed:                  Mitigation; Enhanced IBRS\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; PBRSB-eIBRS SW sequence; BHI BHI_DIS_S\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ss ht syscall nx pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology tsc_reliable nonstop_tsc cpuid tsc_known_freq pni pclmulqdq vmx ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm abm 3dnowprefetch ssbd ibrs ibpb stibp ibrs_enhanced tpr_shadow ept vpid ept_ad fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid rdseed adx smap clflushopt clwb sha_ni xsaveopt xsavec xgetbv1 xsaves avx_vnni vnmi umip waitpkg gfni vaes vpclmulqdq rdpid movdiri movdir64b fsrm md_clear serialize ibt flush_l1d arch_capabilities",
+    "memory": {
+      "MemTotal": "16374428 kB",
+      "MemAvailable": "13255560 kB"
+    },
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "platform": "Linux-6.18.33.2-microsoft-standard-WSL2-x86_64-with-glibc2.31",
+    "wsl2": true,
+    "python": "3.12.2 | packaged by conda-forge | (main, Feb 16 2024, 20:50:58) [GCC 12.3.0]",
+    "python_executable": "/home/jrjyan/MiniLucene-workspace/MiniLucene/.venv/bin/python3",
+    "logical_cpus": 20,
+    "git_commit": "c3f4a1be59dd27eab6c670ce15c338e3bf5b8576",
+    "power_state": "unknown; CPU governor, host load, thermal state, and AC/battery state were not controlled"
+  },
+  "code_state": "postfix working tree; pending commit",
+  "protocol": {
+    "warmup_rounds": 1,
+    "formal_rounds": 5,
+    "query_documents": 50000,
+    "calls_per_round": 1,
+    "experiments_run": [
+      "merge"
+    ]
+  },
+  "experiments": {
+    "merge": [
+      {
+        "query": "term",
+        "segments_before": 5,
+        "segments_after": 1,
+        "before": {
+          "query": "term",
+          "total_hits": 34190,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            120.744828,
+            97.601062,
+            119.994054,
+            106.283772,
+            121.568476
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 119.994054,
+            "p50_ms": 119.994054,
+            "p95_ms": 121.568476,
+            "p99_ms": 121.568476
+          }
+        },
+        "after": {
+          "query": "term",
+          "total_hits": 34190,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            105.342069,
+            105.404056,
+            113.155577,
+            138.227274,
+            101.786237
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 105.404056,
+            "p50_ms": 105.404056,
+            "p95_ms": 138.227274,
+            "p99_ms": 138.227274
+          }
+        },
+        "median_speedup": 1.1384197017997106
+      },
+      {
+        "query": "boolean_and",
+        "segments_before": 5,
+        "segments_after": 1,
+        "before": {
+          "query": "boolean_and",
+          "total_hits": 17681,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            119.694011,
+            163.701462,
+            124.011708,
+            122.211246,
+            170.764751
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 124.011708,
+            "p50_ms": 124.011708,
+            "p95_ms": 170.764751,
+            "p99_ms": 170.764751
+          }
+        },
+        "after": {
+          "query": "boolean_and",
+          "total_hits": 17681,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            138.748049,
+            167.146166,
+            125.122742,
+            163.584499,
+            114.207779
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 138.748049,
+            "p50_ms": 138.748049,
+            "p95_ms": 167.146166,
+            "p99_ms": 167.146166
+          }
+        },
+        "median_speedup": 0.8937906434994267
+      },
+      {
+        "query": "boolean_or",
+        "segments_before": 5,
+        "segments_after": 1,
+        "before": {
+          "query": "boolean_or",
+          "total_hits": 49416,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            245.446119,
+            281.947483,
+            244.590763,
+            238.317058,
+            288.318834
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 245.446119,
+            "p50_ms": 245.446119,
+            "p95_ms": 288.318834,
+            "p99_ms": 288.318834
+          }
+        },
+        "after": {
+          "query": "boolean_or",
+          "total_hits": 49416,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            262.795155,
+            204.245963,
+            228.693468,
+            255.492891,
+            207.641946
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 228.693468,
+            "p50_ms": 228.693468,
+            "p95_ms": 262.795155,
+            "p99_ms": 262.795155
+          }
+        },
+        "median_speedup": 1.0732537363069767
+      },
+      {
+        "query": "phrase",
+        "segments_before": 5,
+        "segments_after": 1,
+        "before": {
+          "query": "phrase",
+          "total_hits": 4546,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            179.1454,
+            165.312543,
+            129.253774,
+            175.404201,
+            162.412331
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 165.312543,
+            "p50_ms": 165.312543,
+            "p95_ms": 179.1454,
+            "p99_ms": 179.1454
+          }
+        },
+        "after": {
+          "query": "phrase",
+          "total_hits": 4546,
+          "warmup_rounds": 1,
+          "formal_rounds": 5,
+          "calls_per_round": 1,
+          "raw_latency_ms": [
+            117.23794,
+            164.457462,
+            156.54844,
+            127.807004,
+            152.333143
+          ],
+          "latency": {
+            "samples": 5,
+            "median_ms": 152.333143,
+            "p50_ms": 152.333143,
+            "p95_ms": 164.457462,
+            "p99_ms": 164.457462
+          }
+        },
+        "median_speedup": 1.0852040451892992
+      }
+    ]
+  }
+}

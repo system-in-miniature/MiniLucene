@@ -6,6 +6,7 @@ offers matching/scoring primitives.  The distinct top-level
 search convenience methods, and close semantics.
 """
 
+from bisect import bisect_left
 from collections.abc import Mapping
 from dataclasses import dataclass
 
@@ -117,16 +118,18 @@ class ReaderView:
             return False
         term_positions: list[set[int]] = []
         for term in terms:
-            posting = next(
-                (
-                    item
-                    for item in segment.postings.get(field, {}).get(term, ())
-                    if item.doc_id == local_doc_id
-                ),
-                None,
+            postings = segment.postings.get(field, {}).get(term, ())
+            posting_index = bisect_left(
+                postings,
+                local_doc_id,
+                key=lambda item: item.doc_id,
             )
-            if posting is None:
+            if (
+                posting_index == len(postings)
+                or postings[posting_index].doc_id != local_doc_id
+            ):
                 return False
+            posting = postings[posting_index]
             term_positions.append(set(posting.positions))
         return any(
             all(
@@ -148,9 +151,8 @@ class ReaderView:
         index, segment, local_doc_id = self._resolve(doc_id)
         if local_doc_id not in self._live_docs[index]:
             raise KeyError(f"document is deleted: {doc_id}")
-        return segment.field_lengths.get(
-            field, (0,) * segment.max_doc
-        )[local_doc_id]
+        lengths = segment.field_lengths.get(field)
+        return 0 if lengths is None else lengths[local_doc_id]
 
     def match(self, query: Query) -> set[int]:
         return match_query(self, query)
