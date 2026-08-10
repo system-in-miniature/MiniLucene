@@ -37,4 +37,4 @@ For an editor-focused diff, run `python -m journey.tools.build_journey study N` 
 | [27](stage-27.md) | Deterministic relevance evaluation | 4 | [8](../tutorial/08-scoring.md) |
 | [28](stage-28.md) | CLI and domain closure | 5 | [1](../tutorial/01-getting-started.md) |
 | [29](stage-29.md) | Query and token regressions | 4 | [9](../tutorial/09-query-language.md) |
-| [30](stage-30.md) | Document-at-a-time execution | 4 | [11](../tutorial/11-daat.md) |
+| [30](stage-30.md) | Document-at-a-time execution | 5 | [11](../tutorial/11-daat.md) |

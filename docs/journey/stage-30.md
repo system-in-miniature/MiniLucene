@@ -9,9 +9,11 @@ Build document-at-a-time execution and explain its boundary from an executable c
     - `src/minilucene/search/__init__.py`
     - `src/minilucene/search/collector.py`
     - `src/minilucene/search/iterators.py`
+    - `src/minilucene/search/reader.py`
     - `src/minilucene/search/scorer.py`
     - `src/minilucene/search/searcher.py`
     - `tests/contract/test_collect_then_fetch.py`
+    - `tests/unit/search/test_corpus_stats.py`
     - `tests/unit/search/test_daat_scorer.py`
     - `tests/unit/search/test_iterators.py`
     - `tests/unit/search/test_topk.py`
@@ -19,13 +21,13 @@ Build document-at-a-time execution and explain its boundary from an executable c
 
 ### The problem at this point
 
-Materializing full result sets for every query node hides streaming behavior and scales with all matches before Top-K can discard most of them.
+DAAT changes cost and control flow, but a merged segment also exposed two hidden hot paths: eager segment-sized fallback allocation and repeated linear posting scans.
 
 ### Test contract
 
 #### See the failure first
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 ??? note "File diff: tests/contract/test_collect_then_fetch.py"
     ```diff
@@ -96,7 +98,119 @@ These tests lock the Stage's happy path, boundary conditions, visible failures, 
 
 **How it constructs the counterexample**
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
+
+**Key test statement**
+
+```python
+assert results.total_hits == 10
+```
+
+This assertion binds the observable result to the Stage's state, visibility, or durability boundary rather than merely checking that a call returned.
+
+**What a failure means**
+
+A failure means the implementation crossed the semantic, ordering, ownership, or recovery boundary just introduced.
+
+??? note "File diff: tests/unit/search/test_corpus_stats.py"
+    ```diff
+    diff --git a/tests/unit/search/test_corpus_stats.py b/tests/unit/search/test_corpus_stats.py
+    index afc60e0487c488b190daebe3a90199830eb32901..4771f6c043cb6d51d595d5aa64bac5c118889e0b 100644
+    --- a/tests/unit/search/test_corpus_stats.py
+    +++ b/tests/unit/search/test_corpus_stats.py
+    @@ -1,4 +1,9 @@
+    +import tracemalloc
+    +
+    +from minilucene.index.postings import MemorySegment, Posting
+     from minilucene.query import MatchAllQuery, TermQuery
+    +from minilucene.schema import Schema, TextField
+    +from minilucene.search.reader import ReaderView
+     from tests.helpers.corpus import build_multi_segment_reader
+
+
+    @@ -44,3 +49,73 @@ def test_stored_fields_and_lengths_resolve_through_snapshot_address():
+         assert reader.stored_fields(1) == {"body": "three"}
+         assert reader.field_length("body", 0) == 2
+         assert reader.field_length("body", 1) == 1
+    +
+    +
+    +def test_field_length_does_not_allocate_a_max_doc_sized_default():
+    +    max_doc = 100_000
+    +    reader = ReaderView(
+    +        Schema(body=TextField(stored=False)),
+    +        (
+    +            MemorySegment(
+    +                generation=1,
+    +                max_doc=max_doc,
+    +                postings={},
+    +                stored_documents=(),
+    +                field_lengths={"body": (1,) * max_doc},
+    +            ),
+    +        ),
+    +        (frozenset({max_doc - 1}),),
+    +    )
+    +
+    +    tracemalloc.start()
+    +    try:
+    +        assert reader.field_length("body", max_doc - 1) == 1
+    +        _, peak_bytes = tracemalloc.get_traced_memory()
+    +    finally:
+    +        tracemalloc.stop()
+    +
+    +    assert peak_bytes < 200_000
+    +
+    +
+    +class CountingPostings:
+    +    def __init__(self, values):
+    +        self.values = tuple(values)
+    +        self.item_accesses = 0
+    +
+    +    def __len__(self):
+    +        return len(self.values)
+    +
+    +    def __getitem__(self, index):
+    +        self.item_accesses += 1
+    +        return self.values[index]
+    +
+    +    def __iter__(self):
+    +        for value in self.values:
+    +            self.item_accesses += 1
+    +            yield value
+    +
+    +
+    +def test_phrase_lookup_is_sublinear_in_the_posting_list_length():
+    +    max_doc = 4_096
+    +    postings = CountingPostings(
+    +        Posting(doc_id, 1, (0,)) for doc_id in range(max_doc)
+    +    )
+    +    reader = ReaderView(
+    +        Schema(body=TextField(stored=False)),
+    +        (
+    +            MemorySegment(
+    +                generation=1,
+    +                max_doc=max_doc,
+    +                postings={"body": {"needle": postings}},
+    +                stored_documents=(),
+    +                field_lengths={"body": (1,) * max_doc},
+    +            ),
+    +        ),
+    +        (frozenset({max_doc - 1}),),
+    +    )
+    +    postings.item_accesses = 0
+    +
+    +    assert reader.has_phrase(
+    +        "body", ("needle",), (0,), max_doc - 1
+    +    )
+    +    assert postings.item_accesses <= 20
+    ```
+
+**What this test locks**
+
+These tests lock the Stage's happy path, boundary conditions, visible failures, and recovery invariants.
+
+**How it constructs the counterexample**
+
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 **Key test statement**
 
@@ -316,7 +430,7 @@ These tests lock the Stage's happy path, boundary conditions, visible failures, 
 
 **How it constructs the counterexample**
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 **Key test statement**
 
@@ -469,7 +583,7 @@ These tests lock the Stage's happy path, boundary conditions, visible failures, 
 
 **How it constructs the counterexample**
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 **Key test statement**
 
@@ -526,7 +640,7 @@ These tests lock the Stage's happy path, boundary conditions, visible failures, 
 
 **How it constructs the counterexample**
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 **Key test statement**
 
@@ -542,21 +656,21 @@ A failure means the implementation crossed the semantic, ordering, ownership, or
 
 ### Basic concepts
 
-A doc iterator exposes current doc ID and monotonic advance; conjunction aligns cursors, disjunction heap-merges them, exclusion filters a required stream, and streaming scorers retain BM25 evidence.
+Iterator/scorer trees stream candidates into bounded Top-K; reader statistics use lazy fallback only when norms are absent and binary search locates a document inside postings.
 
 ### Why this mechanism is necessary
 
-Materializing full result sets for every query node hides streaming behavior and scales with all matches before Top-K can discard most of them. Without an explicit boundary, every later mechanism would depend on accidental behavior.
+DAAT changes cost and control flow, but a merged segment also exposed two hidden hot paths: eager segment-sized fallback allocation and repeated linear posting scans. Without an explicit boundary, every later mechanism would depend on accidental behavior.
 
 ### Runtime mental model
 
-The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners.
+The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup.
 
 ### Mechanism blocks
 
 #### Document-at-a-time execution mechanism
 
-The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners.
+The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup.
 
 ??? note "File diff: src/minilucene/search/collector.py"
     ```diff
@@ -951,6 +1065,61 @@ The planner builds iterator/scorer trees from rewritten queries, collectors cons
     +        return self._accept(self.required.advance(target))
     ```
 
+??? note "File diff: src/minilucene/search/reader.py"
+    ```diff
+    diff --git a/src/minilucene/search/reader.py b/src/minilucene/search/reader.py
+    index 9bc3667c78e7d891748392030a5fe59e6bc25ad4..3345e65199c148972d6f4ad44f9661ace53511c3 100644
+    --- a/src/minilucene/search/reader.py
+    +++ b/src/minilucene/search/reader.py
+    @@ -6,6 +6,7 @@ offers matching/scoring primitives.  The distinct top-level
+     search convenience methods, and close semantics.
+     """
+
+    +from bisect import bisect_left
+     from collections.abc import Mapping
+     from dataclasses import dataclass
+
+    @@ -117,16 +118,18 @@ class ReaderView:
+                 return False
+             term_positions: list[set[int]] = []
+             for term in terms:
+    -            posting = next(
+    -                (
+    -                    item
+    -                    for item in segment.postings.get(field, {}).get(term, ())
+    -                    if item.doc_id == local_doc_id
+    -                ),
+    -                None,
+    +            postings = segment.postings.get(field, {}).get(term, ())
+    +            posting_index = bisect_left(
+    +                postings,
+    +                local_doc_id,
+    +                key=lambda item: item.doc_id,
+                 )
+    -            if posting is None:
+    +            if (
+    +                posting_index == len(postings)
+    +                or postings[posting_index].doc_id != local_doc_id
+    +            ):
+                     return False
+    +            posting = postings[posting_index]
+                 term_positions.append(set(posting.positions))
+             return any(
+                 all(
+    @@ -148,9 +151,8 @@ class ReaderView:
+             index, segment, local_doc_id = self._resolve(doc_id)
+             if local_doc_id not in self._live_docs[index]:
+                 raise KeyError(f"document is deleted: {doc_id}")
+    -        return segment.field_lengths.get(
+    -            field, (0,) * segment.max_doc
+    -        )[local_doc_id]
+    +        lengths = segment.field_lengths.get(field)
+    +        return 0 if lengths is None else lengths[local_doc_id]
+
+         def match(self, query: Query) -> set[int]:
+             return match_query(self, query)
+    ```
+
 ??? note "File diff: src/minilucene/search/scorer.py"
     ```diff
     diff --git a/src/minilucene/search/scorer.py b/src/minilucene/search/scorer.py
@@ -1234,15 +1403,15 @@ The planner builds iterator/scorer trees from rewritten queries, collectors cons
 
 **What it is and why it appears**
 
-A doc iterator exposes current doc ID and monotonic advance; conjunction aligns cursors, disjunction heap-merges them, exclusion filters a required stream, and streaming scorers retain BM25 evidence.
+Iterator/scorer trees stream candidates into bounded Top-K; reader statistics use lazy fallback only when norms are absent and binary search locates a document inside postings.
 
 **Runtime role**
 
-The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners.
+The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup.
 
 **Statement understanding**
 
-Differential equality makes the old executor an oracle while the new iterator contract changes cost and control flow without silently changing semantics.
+Oracle equality protects semantics; lazy fallback and binary search remove the profiled merge regression without changing hit counts.
 
 #### Package, fixture, and project support
 
@@ -1839,7 +2008,7 @@ Run `uv run pytest -q $(cat journey/stages/30-daat-execution/tests.txt)`, then u
 
 ### Durable takeaways
 
-Differential equality makes the old executor an oracle while the new iterator contract changes cost and control flow without silently changing semantics.
+Oracle equality protects semantics; lazy fallback and binary search remove the profiled merge regression without changing hit counts.
 
 ### Explain it in your own words
 

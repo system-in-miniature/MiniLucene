@@ -1,12 +1,12 @@
-failure_files = ["tests/contract/test_collect_then_fetch.py", "tests/unit/search/test_daat_scorer.py", "tests/unit/search/test_iterators.py", "tests/unit/search/test_topk.py"]
+failure_files = ["tests/contract/test_collect_then_fetch.py", "tests/unit/search/test_corpus_stats.py", "tests/unit/search/test_daat_scorer.py", "tests/unit/search/test_iterators.py", "tests/unit/search/test_topk.py"]
 
 [[blocks]]
 id = "mechanism"
 title_en = "Document-at-a-time execution mechanism"
 title_zh = "Document-at-a-time 执行机制"
-summary_en = "The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners."
-summary_zh = "Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。"
-files = ["src/minilucene/search/collector.py", "src/minilucene/search/iterators.py", "src/minilucene/search/scorer.py", "src/minilucene/search/searcher.py"]
+summary_en = "The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup."
+summary_zh = "Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。"
+files = ["src/minilucene/search/collector.py", "src/minilucene/search/iterators.py", "src/minilucene/search/reader.py", "src/minilucene/search/scorer.py", "src/minilucene/search/searcher.py"]
 
 [[blocks]]
 id = "supporting"

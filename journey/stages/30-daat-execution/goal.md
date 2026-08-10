@@ -1,6 +1,6 @@
 # Stage 30 · Document-at-a-time execution / Document-at-a-time 执行
 
-<!-- journey: chapter=11 tests_added=4 -->
+<!-- journey: chapter=11 tests_added=5 -->
 
 ## English
 
@@ -14,9 +14,11 @@ Build document-at-a-time execution and explain its boundary from an executable c
 - `src/minilucene/search/__init__.py`
 - `src/minilucene/search/collector.py`
 - `src/minilucene/search/iterators.py`
+- `src/minilucene/search/reader.py`
 - `src/minilucene/search/scorer.py`
 - `src/minilucene/search/searcher.py`
 - `tests/contract/test_collect_then_fetch.py`
+- `tests/unit/search/test_corpus_stats.py`
 - `tests/unit/search/test_daat_scorer.py`
 - `tests/unit/search/test_iterators.py`
 - `tests/unit/search/test_topk.py`
@@ -24,15 +26,16 @@ Build document-at-a-time execution and explain its boundary from an executable c
 
 ### The problem at this point
 
-Materializing full result sets for every query node hides streaming behavior and scales with all matches before Top-K can discard most of them.
+DAAT changes cost and control flow, but a merged segment also exposed two hidden hot paths: eager segment-sized fallback allocation and repeated linear posting scans.
 
 ### Test contract
 
 #### See the failure first
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 <!-- journey-file: tests/contract/test_collect_then_fetch.py -->
+<!-- journey-file: tests/unit/search/test_corpus_stats.py -->
 <!-- journey-file: tests/unit/search/test_daat_scorer.py -->
 <!-- journey-file: tests/unit/search/test_iterators.py -->
 <!-- journey-file: tests/unit/search/test_topk.py -->
@@ -44,7 +47,7 @@ These tests lock the Stage's happy path, boundary conditions, visible failures, 
 
 ##### How it constructs the counterexample
 
-Differential tests generate nested boolean queries and require DAAT hits and scores to equal the existing set-based oracle, including fallback cases.
+Differential tests preserve DAAT hit and score equality, while corpus-statistics regressions exercise missing norms and posting lookup on merged segment shapes.
 
 ##### Key test statement
 
@@ -60,35 +63,36 @@ A failure means the implementation crossed the semantic, ordering, ownership, or
 
 ### Basic concepts
 
-A doc iterator exposes current doc ID and monotonic advance; conjunction aligns cursors, disjunction heap-merges them, exclusion filters a required stream, and streaming scorers retain BM25 evidence.
+Iterator/scorer trees stream candidates into bounded Top-K; reader statistics use lazy fallback only when norms are absent and binary search locates a document inside postings.
 
 ### Why this mechanism is necessary
 
-Materializing full result sets for every query node hides streaming behavior and scales with all matches before Top-K can discard most of them. Without an explicit boundary, every later mechanism would depend on accidental behavior.
+DAAT changes cost and control flow, but a merged segment also exposed two hidden hot paths: eager segment-sized fallback allocation and repeated linear posting scans. Without an explicit boundary, every later mechanism would depend on accidental behavior.
 
 ### Runtime mental model
 
-The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners.
+The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup.
 
 ### Mechanism blocks
 
 <!-- journey-file: src/minilucene/search/collector.py -->
 <!-- journey-file: src/minilucene/search/iterators.py -->
+<!-- journey-file: src/minilucene/search/reader.py -->
 <!-- journey-file: src/minilucene/search/scorer.py -->
 <!-- journey-file: src/minilucene/search/searcher.py -->
 #### Document-at-a-time execution mechanism
 
 ##### What it is and why it appears
 
-A doc iterator exposes current doc ID and monotonic advance; conjunction aligns cursors, disjunction heap-merges them, exclusion filters a required stream, and streaming scorers retain BM25 evidence.
+Iterator/scorer trees stream candidates into bounded Top-K; reader statistics use lazy fallback only when norms are absent and binary search locates a document inside postings.
 
 ##### Runtime role
 
-The planner builds iterator/scorer trees from rewritten queries, collectors consume candidates without stored fields, and a second phase fetches only winners.
+The planner builds streaming scorers, the collector fetches only winners, and the reader avoids work proportional to an entire segment for each score lookup.
 
 ##### Statement understanding
 
-Differential equality makes the old executor an oracle while the new iterator contract changes cost and control flow without silently changing semantics.
+Oracle equality protects semantics; lazy fallback and binary search remove the profiled merge regression without changing hit counts.
 
 <!-- journey-file: pyproject.toml -->
 <!-- journey-file: src/minilucene/search/__init__.py -->
@@ -103,7 +107,7 @@ Run `uv run pytest -q $(cat journey/stages/30-daat-execution/tests.txt)`, then u
 
 ### Durable takeaways
 
-Differential equality makes the old executor an oracle while the new iterator contract changes cost and control flow without silently changing semantics.
+Oracle equality protects semantics; lazy fallback and binary search remove the profiled merge regression without changing hit counts.
 
 ### Explain it in your own words
 
@@ -125,9 +129,11 @@ Explain the failure window this Stage closes, how runtime state changes, and whi
 - `src/minilucene/search/__init__.py`
 - `src/minilucene/search/collector.py`
 - `src/minilucene/search/iterators.py`
+- `src/minilucene/search/reader.py`
 - `src/minilucene/search/scorer.py`
 - `src/minilucene/search/searcher.py`
 - `tests/contract/test_collect_then_fetch.py`
+- `tests/unit/search/test_corpus_stats.py`
 - `tests/unit/search/test_daat_scorer.py`
 - `tests/unit/search/test_iterators.py`
 - `tests/unit/search/test_topk.py`
@@ -135,15 +141,16 @@ Explain the failure window this Stage closes, how runtime state changes, and whi
 
 ### 当前遇到的问题
 
-为每个 Query Node 物化完整 Result Set 会隐藏流式行为，并在 Top-K 丢弃多数结果前就按全部 Match 扩张。
+DAAT 会改变成本与控制流，但 Segment Merge 还暴露了两条隐藏 Hot Path：Eager Segment-sized Fallback 分配与重复的线性 Posting Scan。
 
 ### 测试契约
 
 #### 先看会坏在哪里
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 <!-- journey-file: tests/contract/test_collect_then_fetch.py -->
+<!-- journey-file: tests/unit/search/test_corpus_stats.py -->
 <!-- journey-file: tests/unit/search/test_daat_scorer.py -->
 <!-- journey-file: tests/unit/search/test_iterators.py -->
 <!-- journey-file: tests/unit/search/test_topk.py -->
@@ -155,7 +162,7 @@ Explain the failure window this Stage closes, how runtime state changes, and whi
 
 ##### 如何构造反例
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 ##### 关键测试语句
 
@@ -171,35 +178,36 @@ assert results.total_hits == 10
 
 ### 基本概念
 
-Doc Iterator 暴露 Current Doc ID 与单调 Advance；Conjunction 对齐 Cursor，Disjunction 用 Heap Merge，Exclusion 过滤 Required Stream，Streaming Scorer 保留 BM25 Evidence。
+Iterator/Scorer Tree 把 Candidate 流式送入有界 Top-K；Reader Statistics 仅在 Norm 缺失时惰性构造 Fallback，并用二分查找在 Posting 中定位 Document。
 
 ### 为什么需要这个机制
 
-为每个 Query Node 物化完整 Result Set 会隐藏流式行为，并在 Top-K 丢弃多数结果前就按全部 Match 扩张。 若不建立明确边界，后续机制只能依赖偶然行为。
+DAAT 会改变成本与控制流，但 Segment Merge 还暴露了两条隐藏 Hot Path：Eager Segment-sized Fallback 分配与重复的线性 Posting Scan。 若不建立明确边界，后续机制只能依赖偶然行为。
 
 ### 运行时心智模型
 
-Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。
+Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。
 
 ### 机制板块
 
 <!-- journey-file: src/minilucene/search/collector.py -->
 <!-- journey-file: src/minilucene/search/iterators.py -->
+<!-- journey-file: src/minilucene/search/reader.py -->
 <!-- journey-file: src/minilucene/search/scorer.py -->
 <!-- journey-file: src/minilucene/search/searcher.py -->
 #### Document-at-a-time 执行机制
 
 ##### 是什么，为什么现在需要
 
-Doc Iterator 暴露 Current Doc ID 与单调 Advance；Conjunction 对齐 Cursor，Disjunction 用 Heap Merge，Exclusion 过滤 Required Stream，Streaming Scorer 保留 BM25 Evidence。
+Iterator/Scorer Tree 把 Candidate 流式送入有界 Top-K；Reader Statistics 仅在 Norm 缺失时惰性构造 Fallback，并用二分查找在 Posting 中定位 Document。
 
 ##### 在运行时做什么
 
-Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。
+Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。
 
 ##### 关键语句理解
 
-差分相等让旧 Executor 成为 Oracle，使新 Iterator Contract 改变成本与控制流而不悄悄改变语义。
+Oracle 相等保护语义；Lazy Fallback 与二分查找在不改变 Hit Count 的前提下消除 Profile 定位到的 Merge Regression。
 
 <!-- journey-file: pyproject.toml -->
 <!-- journey-file: src/minilucene/search/__init__.py -->
@@ -214,7 +222,7 @@ Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 St
 
 ### 需要真正记住的内容
 
-差分相等让旧 Executor 成为 Oracle，使新 Iterator Contract 改变成本与控制流而不悄悄改变语义。
+Oracle 相等保护语义；Lazy Fallback 与二分查找在不改变 Hit Count 的前提下消除 Profile 定位到的 Merge Regression。
 
 ### 用自己的话讲清楚
 

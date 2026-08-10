@@ -37,4 +37,4 @@
 | [27](stage-27.md) | 确定性相关性评估 | 4 | [8](../tutorial/08-scoring.md) |
 | [28](stage-28.md) | CLI 与领域闭环 | 5 | [1](../tutorial/01-getting-started.md) |
 | [29](stage-29.md) | Query 与 Token 回归 | 4 | [9](../tutorial/09-query-language.md) |
-| [30](stage-30.md) | Document-at-a-time 执行 | 4 | [11](../tutorial/11-daat.md) |
+| [30](stage-30.md) | Document-at-a-time 执行 | 5 | [11](../tutorial/11-daat.md) |

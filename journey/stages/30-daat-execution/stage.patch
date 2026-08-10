@@ -427,6 +427,57 @@ index 0000000000000000000000000000000000000000..3722752a8064d0cfe3c7444c1e0dd81b
 +        if self._doc != UNPOSITIONED and self._doc >= target:
 +            return self._doc
 +        return self._accept(self.required.advance(target))
+diff --git a/src/minilucene/search/reader.py b/src/minilucene/search/reader.py
+index 9bc3667c78e7d891748392030a5fe59e6bc25ad4..3345e65199c148972d6f4ad44f9661ace53511c3 100644
+--- a/src/minilucene/search/reader.py
++++ b/src/minilucene/search/reader.py
+@@ -6,6 +6,7 @@ offers matching/scoring primitives.  The distinct top-level
+ search convenience methods, and close semantics.
+ """
+ 
++from bisect import bisect_left
+ from collections.abc import Mapping
+ from dataclasses import dataclass
+ 
+@@ -117,16 +118,18 @@ class ReaderView:
+             return False
+         term_positions: list[set[int]] = []
+         for term in terms:
+-            posting = next(
+-                (
+-                    item
+-                    for item in segment.postings.get(field, {}).get(term, ())
+-                    if item.doc_id == local_doc_id
+-                ),
+-                None,
++            postings = segment.postings.get(field, {}).get(term, ())
++            posting_index = bisect_left(
++                postings,
++                local_doc_id,
++                key=lambda item: item.doc_id,
+             )
+-            if posting is None:
++            if (
++                posting_index == len(postings)
++                or postings[posting_index].doc_id != local_doc_id
++            ):
+                 return False
++            posting = postings[posting_index]
+             term_positions.append(set(posting.positions))
+         return any(
+             all(
+@@ -148,9 +151,8 @@ class ReaderView:
+         index, segment, local_doc_id = self._resolve(doc_id)
+         if local_doc_id not in self._live_docs[index]:
+             raise KeyError(f"document is deleted: {doc_id}")
+-        return segment.field_lengths.get(
+-            field, (0,) * segment.max_doc
+-        )[local_doc_id]
++        lengths = segment.field_lengths.get(field)
++        return 0 if lengths is None else lengths[local_doc_id]
+ 
+     def match(self, query: Query) -> set[int]:
+         return match_query(self, query)
 diff --git a/src/minilucene/search/scorer.py b/src/minilucene/search/scorer.py
 index f56cf9473c99a6be16e4d878dcc40cdf8e2fb053..7585dee044f9c6149aeff62647338746fd80e212 100644
 --- a/src/minilucene/search/scorer.py
@@ -759,6 +810,94 @@ index 0000000000000000000000000000000000000000..6416ed9391a6d98f3f2a97e24e613a93
 +    assert results.hits == ()
 +    assert reader.fetched_doc_ids == []
 +import pytest
+diff --git a/tests/unit/search/test_corpus_stats.py b/tests/unit/search/test_corpus_stats.py
+index afc60e0487c488b190daebe3a90199830eb32901..4771f6c043cb6d51d595d5aa64bac5c118889e0b 100644
+--- a/tests/unit/search/test_corpus_stats.py
++++ b/tests/unit/search/test_corpus_stats.py
+@@ -1,4 +1,9 @@
++import tracemalloc
++
++from minilucene.index.postings import MemorySegment, Posting
+ from minilucene.query import MatchAllQuery, TermQuery
++from minilucene.schema import Schema, TextField
++from minilucene.search.reader import ReaderView
+ from tests.helpers.corpus import build_multi_segment_reader
+ 
+ 
+@@ -44,3 +49,73 @@ def test_stored_fields_and_lengths_resolve_through_snapshot_address():
+     assert reader.stored_fields(1) == {"body": "three"}
+     assert reader.field_length("body", 0) == 2
+     assert reader.field_length("body", 1) == 1
++
++
++def test_field_length_does_not_allocate_a_max_doc_sized_default():
++    max_doc = 100_000
++    reader = ReaderView(
++        Schema(body=TextField(stored=False)),
++        (
++            MemorySegment(
++                generation=1,
++                max_doc=max_doc,
++                postings={},
++                stored_documents=(),
++                field_lengths={"body": (1,) * max_doc},
++            ),
++        ),
++        (frozenset({max_doc - 1}),),
++    )
++
++    tracemalloc.start()
++    try:
++        assert reader.field_length("body", max_doc - 1) == 1
++        _, peak_bytes = tracemalloc.get_traced_memory()
++    finally:
++        tracemalloc.stop()
++
++    assert peak_bytes < 200_000
++
++
++class CountingPostings:
++    def __init__(self, values):
++        self.values = tuple(values)
++        self.item_accesses = 0
++
++    def __len__(self):
++        return len(self.values)
++
++    def __getitem__(self, index):
++        self.item_accesses += 1
++        return self.values[index]
++
++    def __iter__(self):
++        for value in self.values:
++            self.item_accesses += 1
++            yield value
++
++
++def test_phrase_lookup_is_sublinear_in_the_posting_list_length():
++    max_doc = 4_096
++    postings = CountingPostings(
++        Posting(doc_id, 1, (0,)) for doc_id in range(max_doc)
++    )
++    reader = ReaderView(
++        Schema(body=TextField(stored=False)),
++        (
++            MemorySegment(
++                generation=1,
++                max_doc=max_doc,
++                postings={"body": {"needle": postings}},
++                stored_documents=(),
++                field_lengths={"body": (1,) * max_doc},
++            ),
++        ),
++        (frozenset({max_doc - 1}),),
++    )
++    postings.item_accesses = 0
++
++    assert reader.has_phrase(
++        "body", ("needle",), (0,), max_doc - 1
++    )
++    assert postings.item_accesses <= 20
 diff --git a/tests/unit/search/test_daat_scorer.py b/tests/unit/search/test_daat_scorer.py
 new file mode 100644
 index 0000000000000000000000000000000000000000..11ecbfadf87d684912254ebc242415af26c23ec2

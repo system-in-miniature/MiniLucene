@@ -9,9 +9,11 @@
     - `src/minilucene/search/__init__.py`
     - `src/minilucene/search/collector.py`
     - `src/minilucene/search/iterators.py`
+    - `src/minilucene/search/reader.py`
     - `src/minilucene/search/scorer.py`
     - `src/minilucene/search/searcher.py`
     - `tests/contract/test_collect_then_fetch.py`
+    - `tests/unit/search/test_corpus_stats.py`
     - `tests/unit/search/test_daat_scorer.py`
     - `tests/unit/search/test_iterators.py`
     - `tests/unit/search/test_topk.py`
@@ -19,13 +21,13 @@
 
 ### 当前遇到的问题
 
-为每个 Query Node 物化完整 Result Set 会隐藏流式行为，并在 Top-K 丢弃多数结果前就按全部 Match 扩张。
+DAAT 会改变成本与控制流，但 Segment Merge 还暴露了两条隐藏 Hot Path：Eager Segment-sized Fallback 分配与重复的线性 Posting Scan。
 
 ### 测试契约
 
 #### 先看会坏在哪里
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 ??? note "文件差异：tests/contract/test_collect_then_fetch.py"
     ```diff
@@ -96,7 +98,119 @@
 
 **如何构造反例**
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
+
+**关键测试语句**
+
+```python
+assert results.total_hits == 10
+```
+
+这条断言把可观察结果与本 Stage 的状态、可见性或持久性边界绑定，而不只检查调用返回。
+
+**失败意味着什么**
+
+失败说明实现跨越了刚建立的语义、顺序、所有权或恢复边界。
+
+??? note "文件差异：tests/unit/search/test_corpus_stats.py"
+    ```diff
+    diff --git a/tests/unit/search/test_corpus_stats.py b/tests/unit/search/test_corpus_stats.py
+    index afc60e0487c488b190daebe3a90199830eb32901..4771f6c043cb6d51d595d5aa64bac5c118889e0b 100644
+    --- a/tests/unit/search/test_corpus_stats.py
+    +++ b/tests/unit/search/test_corpus_stats.py
+    @@ -1,4 +1,9 @@
+    +import tracemalloc
+    +
+    +from minilucene.index.postings import MemorySegment, Posting
+     from minilucene.query import MatchAllQuery, TermQuery
+    +from minilucene.schema import Schema, TextField
+    +from minilucene.search.reader import ReaderView
+     from tests.helpers.corpus import build_multi_segment_reader
+
+
+    @@ -44,3 +49,73 @@ def test_stored_fields_and_lengths_resolve_through_snapshot_address():
+         assert reader.stored_fields(1) == {"body": "three"}
+         assert reader.field_length("body", 0) == 2
+         assert reader.field_length("body", 1) == 1
+    +
+    +
+    +def test_field_length_does_not_allocate_a_max_doc_sized_default():
+    +    max_doc = 100_000
+    +    reader = ReaderView(
+    +        Schema(body=TextField(stored=False)),
+    +        (
+    +            MemorySegment(
+    +                generation=1,
+    +                max_doc=max_doc,
+    +                postings={},
+    +                stored_documents=(),
+    +                field_lengths={"body": (1,) * max_doc},
+    +            ),
+    +        ),
+    +        (frozenset({max_doc - 1}),),
+    +    )
+    +
+    +    tracemalloc.start()
+    +    try:
+    +        assert reader.field_length("body", max_doc - 1) == 1
+    +        _, peak_bytes = tracemalloc.get_traced_memory()
+    +    finally:
+    +        tracemalloc.stop()
+    +
+    +    assert peak_bytes < 200_000
+    +
+    +
+    +class CountingPostings:
+    +    def __init__(self, values):
+    +        self.values = tuple(values)
+    +        self.item_accesses = 0
+    +
+    +    def __len__(self):
+    +        return len(self.values)
+    +
+    +    def __getitem__(self, index):
+    +        self.item_accesses += 1
+    +        return self.values[index]
+    +
+    +    def __iter__(self):
+    +        for value in self.values:
+    +            self.item_accesses += 1
+    +            yield value
+    +
+    +
+    +def test_phrase_lookup_is_sublinear_in_the_posting_list_length():
+    +    max_doc = 4_096
+    +    postings = CountingPostings(
+    +        Posting(doc_id, 1, (0,)) for doc_id in range(max_doc)
+    +    )
+    +    reader = ReaderView(
+    +        Schema(body=TextField(stored=False)),
+    +        (
+    +            MemorySegment(
+    +                generation=1,
+    +                max_doc=max_doc,
+    +                postings={"body": {"needle": postings}},
+    +                stored_documents=(),
+    +                field_lengths={"body": (1,) * max_doc},
+    +            ),
+    +        ),
+    +        (frozenset({max_doc - 1}),),
+    +    )
+    +    postings.item_accesses = 0
+    +
+    +    assert reader.has_phrase(
+    +        "body", ("needle",), (0,), max_doc - 1
+    +    )
+    +    assert postings.item_accesses <= 20
+    ```
+
+**测试锁定什么**
+
+这些测试锁定本 Stage 的正常路径、边界条件、失败可见性与恢复不变量。
+
+**如何构造反例**
+
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 **关键测试语句**
 
@@ -316,7 +430,7 @@ assert results.total_hits == 10
 
 **如何构造反例**
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 **关键测试语句**
 
@@ -469,7 +583,7 @@ assert results.total_hits == 10
 
 **如何构造反例**
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 **关键测试语句**
 
@@ -526,7 +640,7 @@ assert results.total_hits == 10
 
 **如何构造反例**
 
-差分测试生成嵌套 Boolean Query，并要求 DAAT Hit 与 Score 等于既有 Set-based Oracle，包含 Fallback Case。
+差分测试保持 DAAT Hit 与 Score 相等，Corpus-statistics 回归则在 Merge 后的 Segment 形状上覆盖 Missing Norm 与 Posting Lookup。
 
 **关键测试语句**
 
@@ -542,21 +656,21 @@ assert results.total_hits == 10
 
 ### 基本概念
 
-Doc Iterator 暴露 Current Doc ID 与单调 Advance；Conjunction 对齐 Cursor，Disjunction 用 Heap Merge，Exclusion 过滤 Required Stream，Streaming Scorer 保留 BM25 Evidence。
+Iterator/Scorer Tree 把 Candidate 流式送入有界 Top-K；Reader Statistics 仅在 Norm 缺失时惰性构造 Fallback，并用二分查找在 Posting 中定位 Document。
 
 ### 为什么需要这个机制
 
-为每个 Query Node 物化完整 Result Set 会隐藏流式行为，并在 Top-K 丢弃多数结果前就按全部 Match 扩张。 若不建立明确边界，后续机制只能依赖偶然行为。
+DAAT 会改变成本与控制流，但 Segment Merge 还暴露了两条隐藏 Hot Path：Eager Segment-sized Fallback 分配与重复的线性 Posting Scan。 若不建立明确边界，后续机制只能依赖偶然行为。
 
 ### 运行时心智模型
 
-Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。
+Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。
 
 ### 机制板块
 
 #### Document-at-a-time 执行机制
 
-Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。
+Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。
 
 ??? note "文件差异：src/minilucene/search/collector.py"
     ```diff
@@ -951,6 +1065,61 @@ Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 St
     +        return self._accept(self.required.advance(target))
     ```
 
+??? note "文件差异：src/minilucene/search/reader.py"
+    ```diff
+    diff --git a/src/minilucene/search/reader.py b/src/minilucene/search/reader.py
+    index 9bc3667c78e7d891748392030a5fe59e6bc25ad4..3345e65199c148972d6f4ad44f9661ace53511c3 100644
+    --- a/src/minilucene/search/reader.py
+    +++ b/src/minilucene/search/reader.py
+    @@ -6,6 +6,7 @@ offers matching/scoring primitives.  The distinct top-level
+     search convenience methods, and close semantics.
+     """
+
+    +from bisect import bisect_left
+     from collections.abc import Mapping
+     from dataclasses import dataclass
+
+    @@ -117,16 +118,18 @@ class ReaderView:
+                 return False
+             term_positions: list[set[int]] = []
+             for term in terms:
+    -            posting = next(
+    -                (
+    -                    item
+    -                    for item in segment.postings.get(field, {}).get(term, ())
+    -                    if item.doc_id == local_doc_id
+    -                ),
+    -                None,
+    +            postings = segment.postings.get(field, {}).get(term, ())
+    +            posting_index = bisect_left(
+    +                postings,
+    +                local_doc_id,
+    +                key=lambda item: item.doc_id,
+                 )
+    -            if posting is None:
+    +            if (
+    +                posting_index == len(postings)
+    +                or postings[posting_index].doc_id != local_doc_id
+    +            ):
+                     return False
+    +            posting = postings[posting_index]
+                 term_positions.append(set(posting.positions))
+             return any(
+                 all(
+    @@ -148,9 +151,8 @@ class ReaderView:
+             index, segment, local_doc_id = self._resolve(doc_id)
+             if local_doc_id not in self._live_docs[index]:
+                 raise KeyError(f"document is deleted: {doc_id}")
+    -        return segment.field_lengths.get(
+    -            field, (0,) * segment.max_doc
+    -        )[local_doc_id]
+    +        lengths = segment.field_lengths.get(field)
+    +        return 0 if lengths is None else lengths[local_doc_id]
+
+         def match(self, query: Query) -> set[int]:
+             return match_query(self, query)
+    ```
+
 ??? note "文件差异：src/minilucene/search/scorer.py"
     ```diff
     diff --git a/src/minilucene/search/scorer.py b/src/minilucene/search/scorer.py
@@ -1234,15 +1403,15 @@ Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 St
 
 **是什么，为什么现在需要**
 
-Doc Iterator 暴露 Current Doc ID 与单调 Advance；Conjunction 对齐 Cursor，Disjunction 用 Heap Merge，Exclusion 过滤 Required Stream，Streaming Scorer 保留 BM25 Evidence。
+Iterator/Scorer Tree 把 Candidate 流式送入有界 Top-K；Reader Statistics 仅在 Norm 缺失时惰性构造 Fallback，并用二分查找在 Posting 中定位 Document。
 
 **在运行时做什么**
 
-Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 Stored Field 的情况下消费 Candidate，第二阶段只 Fetch Winner。
+Planner 构建 Streaming Scorer，Collector 只 Fetch Winner，Reader 避免每次 Score Lookup 都执行与整个 Segment 成比例的工作。
 
 **关键语句理解**
 
-差分相等让旧 Executor 成为 Oracle，使新 Iterator Contract 改变成本与控制流而不悄悄改变语义。
+Oracle 相等保护语义；Lazy Fallback 与二分查找在不改变 Hit Count 的前提下消除 Profile 定位到的 Merge Regression。
 
 #### 包、Fixture 与工程支撑
 
@@ -1839,7 +2008,7 @@ Planner 从 Rewritten Query 构建 Iterator/Scorer Tree，Collector 在不取 St
 
 ### 需要真正记住的内容
 
-差分相等让旧 Executor 成为 Oracle，使新 Iterator Contract 改变成本与控制流而不悄悄改变语义。
+Oracle 相等保护语义；Lazy Fallback 与二分查找在不改变 Hit Count 的前提下消除 Profile 定位到的 Merge Regression。
 
 ### 用自己的话讲清楚
 

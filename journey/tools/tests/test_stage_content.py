@@ -106,3 +106,12 @@ def test_each_locale_explains_every_diff_file_without_interview_framing() -> Non
             assert len(markers) == len(set(markers)), (item.number, language)
             assert "interview" not in body.lower()
             assert "面试" not in body
+
+
+def test_final_stage_teaches_the_profiled_merge_regression_fix() -> None:
+    goal = (STAGES_ROOT / "30-daat-execution" / "goal.md").read_text()
+
+    assert "segment-sized fallback" in localized(goal, "en")
+    assert "binary search" in localized(goal, "en")
+    assert "Segment-sized Fallback" in localized(goal, "zh")
+    assert "二分查找" in localized(goal, "zh")
