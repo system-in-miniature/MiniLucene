@@ -173,6 +173,23 @@ V1 明确排除：
 
 双语十一章课程从[教材目录](docs/zh/tutorial/index.md)开始。
 
+## 验证与基准
+
+在 2026-08-10 的当前候选提交上，完整测试为 **266 passed、0 failed**。
+
+带日期的 50,000 文档本地协议发现：五段合并为一段后，四类查询反而慢
+**3.33–4.57 倍**。Profile 将根因定位为 Norm 已存在时仍分配 Segment-sized
+Fallback，以及每个 Candidate/Term 都重新线性扫描 Posting。改为 Lazy Fallback
+与二分查找后，Term/AND/OR/Phrase 的 Merge Speedup 从
+**0.29/0.30/0.30/0.22 倍**变为 **1.14/0.89/1.07/1.09 倍**，并保持
+34,190/17,681/49,416/4,546 的合并前后 Hit Count 完全一致。
+
+参见[中文基准入口](bench/README.zh-CN.md)、
+[中文协议](bench/PROTOCOL.zh-CN.md)、
+[修复后报告](bench/results/2026-08-04-postfix/report.md)和
+[Profile 根因记录](bench/results/2026-08-04-postfix/diagnosis.md)。这些数字只表示
+同机、同语料、同协议下的教学内核方法论结果，不代表 Apache Lucene 或生产容量。
+
 ## 开发
 
 ```bash

@@ -20,3 +20,5 @@ Every `results.json` embeds the complete `lscpu` output, `/proc/meminfo` total a
 ## Scope and interpretation
 
 MiniLucene is a single-machine Python teaching kernel. Filesystem cache, WSL2 virtualization, host scheduling, and the intentionally different phrase/DAAT paths affect results. Do not use these numbers as production capacity or Apache Lucene parity evidence.
+
+> [Chinese edition](PROTOCOL.zh-CN.md)
