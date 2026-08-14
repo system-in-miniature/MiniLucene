@@ -1,6 +1,8 @@
 # MiniLucene benchmark report
 
-> 教学实现的方法论基准，不与生产系统对比绝对值。核心产出是同机、同协议下的相对对比；绝对值仅作本次记录。
+> Methodology benchmark for an educational implementation. Absolute values are
+> not production-system comparisons. Same-machine, same-protocol relative
+> comparisons are the primary result; absolute values are recorded for this run.
 
 ## Environment
 

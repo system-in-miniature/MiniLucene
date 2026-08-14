@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Contracts for MiniLucene browser-native Journey lessons."""
 
 from __future__ import annotations

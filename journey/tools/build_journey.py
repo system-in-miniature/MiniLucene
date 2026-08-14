@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Build, verify, and prepare MiniLucene Journey workspaces."""
 
 from __future__ import annotations

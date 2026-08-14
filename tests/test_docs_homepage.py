@@ -21,6 +21,15 @@ class DocumentationHomepageTest(unittest.TestCase):
         self.assertIn("可复现基准", chinese)
         self.assertIn("1.14/0.89/1.07/1.09 倍", chinese_readme)
 
+    def test_journey_python_modules_do_not_have_inert_shebangs(self) -> None:
+        modules = sorted(Path("journey/tools").rglob("*.py"))
+        offenders = [
+            str(path)
+            for path in modules
+            if path.read_text(encoding="utf-8").startswith("#!")
+        ]
+        self.assertEqual(offenders, [])
+
 
 if __name__ == "__main__":
     unittest.main()

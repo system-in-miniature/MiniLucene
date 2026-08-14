@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Resolve MiniLucene's history-driven Journey snapshots from Git evidence."""
 
 from __future__ import annotations

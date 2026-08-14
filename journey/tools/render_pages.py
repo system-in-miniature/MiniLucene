@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Render Journey task cards and indexes from stage facts."""
 
 from __future__ import annotations

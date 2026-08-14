@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Materialize the reviewed bilingual MiniLucene Stage lessons and layouts."""
 
 from __future__ import annotations
